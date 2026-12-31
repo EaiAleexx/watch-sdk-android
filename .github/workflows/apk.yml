@@ -59,6 +59,11 @@ jobs:
                       public void onNewFirmwareVersion(CRPFirmwareVersionInfo info) {
                           show("reply " + v + " = " + dump(info));
                       }
+
+                      @Override
+                      public void onLatestVersion() {
+                          show("reply " + v + " = latest");
+                      }
                   }, v, CRPFirmwareUpgradeType.NEW_UPGRADE_TYPE);
               }
 
