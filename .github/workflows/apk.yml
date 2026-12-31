@@ -9,18 +9,97 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+      - name: patch
+        run: |
+          cat > patch.py <<'PY'
+          import pathlib, re, sys
+          root = pathlib.Path('sample/src/main/java')
+          rx = re.compile(r'((?:\w+(?:\(\))?\.)*\w+(?:\(\))?)\s*\.queryFrimwareVersion\(')
+          total = 0
+          for f in root.rglob('*.java'):
+              s = f.read_text()
+              s2, n = rx.subn(r'fw.Probe.with(\1).queryFrimwareVersion(', s)
+              if n:
+                  f.write_text(s2)
+                  total += n
+                  print('patched', f, n)
+          if not total:
+              sys.exit('queryFrimwareVersion not found')
+          (root / 'fw').mkdir(exist_ok=True)
+          (root / 'fw' / 'Probe.java').write_text('''package fw;
+
+          import android.app.Application;
+          import android.content.ClipData;
+          import android.content.ClipboardManager;
+          import android.content.Context;
+          import android.os.Handler;
+          import android.os.Looper;
+          import android.widget.Toast;
+          import com.crrepa.ble.conn.CRPBleConnection;
+          import com.crrepa.ble.conn.bean.CRPFirmwareVersionInfo;
+          import com.crrepa.ble.conn.callback.CRPDeviceNewFirmwareVersionCallback;
+          import com.crrepa.ble.conn.type.CRPFirmwareUpgradeType;
+          import java.lang.reflect.Field;
+          import java.lang.reflect.Modifier;
+
+          public final class Probe {
+              private static final StringBuilder OUT = new StringBuilder();
+
+              public static CRPBleConnection with(CRPBleConnection c) {
+                  OUT.setLength(0);
+                  check(c, "MOY-V5B3-2.0.0");
+                  check(c, "MOY-V5B3-1.0.0");
+                  return c;
+              }
+
+              private static void check(CRPBleConnection c, final String v) {
+                  show("sent " + v);
+                  c.checkFirmwareVersion(new CRPDeviceNewFirmwareVersionCallback() {
+                      @Override
+                      public void onNewFirmwareVersion(CRPFirmwareVersionInfo info) {
+                          show("reply " + v + " = " + dump(info));
+                      }
+                  }, v, CRPFirmwareUpgradeType.NEW_UPGRADE_TYPE);
+              }
+
+              private static String dump(Object o) {
+                  if (o == null) return "null";
+                  StringBuilder b = new StringBuilder();
+                  for (Field f : o.getClass().getDeclaredFields()) {
+                      if (Modifier.isStatic(f.getModifiers())) continue;
+                      try {
+                          f.setAccessible(true);
+                          b.append(f.getName()).append(':').append(f.get(o)).append("; ");
+                      } catch (Exception e) {
+                          b.append(f.getName()).append(":?; ");
+                      }
+                  }
+                  return b.toString();
+              }
+
+              private static void show(final String line) {
+                  new Handler(Looper.getMainLooper()).post(new Runnable() {
+                      @Override
+                      public void run() {
+                          OUT.append(line).append(" | ");
+                          try {
+                              Application app = (Application) Class.forName("android.app.ActivityThread")
+                                      .getMethod("currentApplication").invoke(null);
+                              ClipboardManager cm = (ClipboardManager) app.getSystemService(Context.CLIPBOARD_SERVICE);
+                              cm.setPrimaryClip(ClipData.newPlainText("fw", OUT.toString()));
+                              Toast.makeText(app, line, Toast.LENGTH_LONG).show();
+                          } catch (Exception e) {
+                              android.util.Log.e("fw", "show", e);
+                          }
+                      }
+                  });
+              }
+          }
+          ''')
+          PY
+          python3 patch.py
       - run: bash ./gradlew :sample:assembleDebug --stacktrace
       - uses: actions/upload-artifact@v4
         with:
           name: sample-apk
           path: sample/build/outputs/apk/debug/*.apk
-      - name: api
-        run: |
-          find ~/.gradle/caches -name '*.aar' | while read -r a; do
-            unzip -p "$a" classes.jar > /tmp/c.jar 2>/dev/null || continue
-            unzip -Z1 /tmp/c.jar | grep -q 'CRPBleConnection.class' || continue
-            unzip -Z1 /tmp/c.jar | grep -E 'CRP[^/$]*(Connection|Firmware|Upgrade)[^/$]*\.class$' | while read -r c; do
-              n=${c%.class}
-              javap -classpath /tmp/c.jar "${n//\//.}" | grep -iE 'class|interface|firmware|upgrade|onNew' || true
-            done
-          done
