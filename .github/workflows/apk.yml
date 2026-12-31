@@ -14,3 +14,13 @@ jobs:
         with:
           name: sample-apk
           path: sample/build/outputs/apk/debug/*.apk
+      - name: api
+        run: |
+          find ~/.gradle/caches -name '*.aar' | while read -r a; do
+            unzip -p "$a" classes.jar > /tmp/c.jar 2>/dev/null || continue
+            unzip -Z1 /tmp/c.jar | grep -q 'CRPBleConnection.class' || continue
+            unzip -Z1 /tmp/c.jar | grep -E 'CRP[^/$]*(Connection|Firmware|Upgrade)[^/$]*\.class$' | while read -r c; do
+              n=${c%.class}
+              javap -classpath /tmp/c.jar "${n//\//.}" | grep -iE 'class|interface|firmware|upgrade|onNew' || true
+            done
+          done
