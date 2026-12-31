@@ -53,18 +53,18 @@ jobs:
               }
 
               private static void check(CRPBleConnection c, final String v) {
-                  show("sent " + v);
+                  show("sent beta " + v);
                   c.checkFirmwareVersion(new CRPDeviceNewFirmwareVersionCallback() {
                       @Override
                       public void onNewFirmwareVersion(CRPFirmwareVersionInfo info) {
-                          show("reply " + v + " = " + dump(info));
+                          show("reply beta " + v + " = " + dump(info));
                       }
 
                       @Override
                       public void onLatestVersion() {
-                          show("reply " + v + " = latest");
+                          show("reply beta " + v + " = latest");
                       }
-                  }, v, CRPFirmwareUpgradeType.NEW_UPGRADE_TYPE);
+                  }, v, CRPFirmwareUpgradeType.BETA_UPGRADE_TYPE);
               }
 
               private static String dump(Object o) {
